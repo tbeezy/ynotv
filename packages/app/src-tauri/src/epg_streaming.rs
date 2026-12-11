@@ -3937,7 +3937,7 @@ pub async fn cache_entire_epg_db<R: tauri::Runtime>(
         return Ok(Vec::new());
     }
 
-    let app_dir = app_handle.path().app_data_dir().map_err(|e| e.to_string())?;
+    let app_dir = app_handle.path().app_config_dir().map_err(|e| e.to_string())?;
     let db_path = app_dir.join(format!("epg_cache_{}.db", epg_link_id));
 
     info!("[EPG Cache] Downloading and caching entire EPG from {} to {:?}", epg_url, db_path);

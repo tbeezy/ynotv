@@ -43,7 +43,7 @@ impl DvrDatabase {
         // Get database path from Tauri
         let app_data_dir = app_handle
             .path()
-            .app_data_dir()
+            .app_config_dir() // same dir tauri-plugin-sql uses; differs from app_data_dir on Linux
             .context("Failed to get app data directory")?;
 
         let db_path = app_data_dir.join("ynotv.db");

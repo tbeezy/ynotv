@@ -232,6 +232,13 @@ fn apply_common_options(
         }
     }
 
+    #[cfg(target_os = "linux")]
+    {
+        set("hwdec", "auto-copy-safe");
+        set("force-window", "no");
+        set("vo", "libmpv");
+    }
+
     // Apply custom parameters passed from settings
     for param in custom_params {
         let trimmed = param.trim();
@@ -254,6 +261,12 @@ fn apply_common_options(
     // embedded render path (macOS requires vo=libmpv) and the window-title
     // based HWND discovery used by multiview geometry.
     #[cfg(target_os = "macos")]
+    {
+        set("vo", "libmpv");
+        set("force-window", "no");
+    }
+
+    #[cfg(target_os = "linux")]
     {
         set("vo", "libmpv");
         set("force-window", "no");
@@ -312,6 +325,13 @@ pub async fn init_mpv_with_params<R: Runtime>(
     let init_err: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
     let init_err_cap = init_err.clone();
 
+    // libmpv refuses to start unless LC_NUMERIC is "C", and GTK applies the
+    // user's locale at startup, so reset it right before creating the handle.
+    #[cfg(target_os = "linux")]
+    unsafe {
+        libc::setlocale(libc::LC_NUMERIC, c"C".as_ptr());
+    }
+
     let mpv = Mpv::with_initializer(move |init| {
         if let Err(e) = apply_common_options(&init, &custom_params_clone, embed_hwnd) {
             log::error!("[ynotv::mpv_core] pre-init error: {}", e);
@@ -358,6 +378,30 @@ pub async fn init_mpv_with_params<R: Runtime>(
                 return Err("mac render install timeout".into());
             }
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        let window = app
+            .get_webview_window("main")
+            .ok_or_else(|| "main window missing for render API install".to_string())?;
+        let mpv_ctx_addr: usize = mpv.ctx.as_ptr() as usize;
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Result<(), String>>(1);
+        let _ = app.run_on_main_thread(move || {
+            let res = std::ptr::NonNull::new(mpv_ctx_addr as *mut libmpv2_sys::mpv_handle)
+                .ok_or_else(|| "null mpv ctx".to_string())
+                .and_then(|p| {
+                    let vbox = window.default_vbox().map_err(|e| e.to_string())?;
+                    crate::mpv_render_linux::install(p, &vbox)
+                });
+            let _ = tx.send(res);
+        });
+        rx.recv_timeout(Duration::from_millis(3000))
+            .map_err(|e| format!("linux render install: {}", e))?
+            .map_err(|e| {
+                log::error!("[ynotv::mpv_core] Linux render install failed: {}", e);
+                format!("linux render install: {}", e)
+            })?;
     }
 
     let mpv_arc = Arc::new(mpv);
@@ -1182,7 +1226,7 @@ pub async fn sync_window<R: Runtime>(app: &AppHandle<R>) -> Result<(), String> {
             let _ = rx.recv_timeout(Duration::from_millis(300));
         }
     }
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     {
         set_geometry(app, 0, 0, 0, 0).await?;
     }
@@ -1219,6 +1263,24 @@ pub async fn set_geometry<R: Runtime>(
             });
             let _ = rx.recv_timeout(Duration::from_millis(300));
         }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let geom = match app.get_window("main") {
+            Some(window) if width != 0 || height != 0 => {
+                let size = window.inner_size().map_err(|e| e.to_string())?;
+                Some(MpvGeometry {
+                    css_left: x as f64,
+                    css_top: y as f64,
+                    css_width: width as f64,
+                    css_height: height as f64,
+                    css_view_w: size.width as f64,
+                    css_view_h: size.height as f64,
+                })
+            }
+            _ => None,
+        };
+        let _ = app.run_on_main_thread(move || crate::mpv_render_linux::resize_to(geom));
     }
     #[cfg(windows)]
     {
@@ -1312,6 +1374,16 @@ pub async fn kill_mpv<R: Runtime>(app: &AppHandle<R>) {
     let state = app.state::<MpvCoreState>();
     state.is_shutting_down.store(true, std::sync::atomic::Ordering::Relaxed);
     let _ = app.emit("mpv-ready", false);
+
+    #[cfg(target_os = "linux")]
+    {
+        let (tx, rx) = std::sync::mpsc::sync_channel::<()>(1);
+        let _ = app.run_on_main_thread(move || {
+            crate::mpv_render_linux::uninstall();
+            let _ = tx.send(());
+        });
+        let _ = rx.recv_timeout(Duration::from_millis(1000));
+    }
 
     #[cfg(target_os = "macos")]
     {

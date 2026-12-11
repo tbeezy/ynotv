@@ -246,6 +246,8 @@ mod mpv_core;
 mod mpv_error_parse;
 #[cfg(target_os = "macos")]
 mod mpv_render_mac;
+#[cfg(target_os = "linux")]
+mod mpv_render_linux;
 #[cfg(target_os = "macos")]
 mod mpv_macos;
 #[cfg(target_os = "windows")]
@@ -259,6 +261,12 @@ pub use mpv_core::MpvCoreState;
 use mpv_macos::MpvState;
 #[cfg(target_os = "windows")]
 use mpv_windows::MpvState;
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+struct MpvState;
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+impl MpvState {
+    fn new() -> Self { MpvState }
+}
 use mpv_canvas::CanvasMultiviewState;
 use mpv_popout::PopoutMpvState;
 
@@ -6016,7 +6024,7 @@ struct DbHealth {
 /// broken on startup.
 #[tauri::command]
 async fn db_health(app: AppHandle) -> DbHealth {
-    let data_dir = app.path().app_data_dir().ok();
+    let data_dir = app.path().app_config_dir().ok();
     let db_path = data_dir.as_ref().map(|d| d.join("ynotv.db"));
 
     let file_size = |path: Option<std::path::PathBuf>| -> u64 {
