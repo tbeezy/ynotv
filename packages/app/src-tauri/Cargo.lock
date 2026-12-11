@@ -7867,6 +7867,7 @@ dependencies = [
  "flate2",
  "futures-util",
  "gilrs",
+ "gtk",
  "hidapi",
  "keyring",
  "libc",

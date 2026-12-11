@@ -99,7 +99,7 @@ gilrs = { version = "0.10", default-features = false, features = ["xinput"] }
 # input while the window is unfocused — so read them directly via HID.
 # default-features = false avoids the libusb feature (needs pkg-config); the
 # platform HID backend (Win32 HID API here) is always compiled in.
-hidapi = { version = "2", default-features = false }
+hidapi = { version = "2", default-features = false, features = ["linux-static-hidraw"] }
 
 # Embedded Web & Remote WebSocket server
 axum = { version = "0.7", features = ["ws"] }
@@ -126,6 +126,10 @@ objc2-app-kit = { version = "0.3", features = [
 objc2-web-kit = { version = "0.3", features = ["WKWebView"] }
 core-foundation = "0.10"
 core-video = "0.4"
+
+# GtkGLArea host for the embedded libmpv video (Linux only)
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.18"
 
 # Win32 APIs for MPV HWND resizing and WASAPI loopback audio capture (Windows only)
 [target.'cfg(target_os = "windows")'.dependencies]

@@ -1,0 +1,3 @@
+#!/bin/bash
+# Wrapper script to use system mpv
+exec /usr/bin/mpv "$@"
